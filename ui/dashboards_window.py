@@ -144,7 +144,8 @@ class DashboardsWindow(QDialog):
         layout.addWidget(
             make_hint_label(
                 "Учётные данные Grafana хранятся в системном keyring отдельно для каждого дашборда. "
-                "Пустые поля при применении не перезаписывают существующие значения."
+                "Чтобы удалить сохранённый токен, логин или пароль, очистите поле "
+                "и нажмите «Применить параметры дашборда»."
             )
         )
 
@@ -320,18 +321,23 @@ class DashboardsWindow(QDialog):
         self._refresh_dashboard_list(select_key=new_key)
 
     def _save_dashboard_credentials(self, dashboard_key: str) -> None:
-        grafana_username = self._grafana_username_field.text().strip()
-        grafana_password = self._grafana_password_field.text().strip()
-        if grafana_username and grafana_password:
-            credentials.set_grafana_dashboard_basicauth(
-                dashboard_key,
-                grafana_username,
-                grafana_password,
-            )
-
         grafana_token = self._grafana_token_field.text().strip()
         if grafana_token:
             credentials.set_grafana_dashboard_token(dashboard_key, grafana_token)
+        else:
+            credentials.clear_grafana_dashboard_token(dashboard_key)
+
+        grafana_username = self._grafana_username_field.text().strip()
+        if grafana_username:
+            credentials.set_grafana_dashboard_username(dashboard_key, grafana_username)
+        else:
+            credentials.clear_grafana_dashboard_username(dashboard_key)
+
+        grafana_password = self._grafana_password_field.text().strip()
+        if grafana_password:
+            credentials.set_grafana_dashboard_password(dashboard_key, grafana_password)
+        else:
+            credentials.clear_grafana_dashboard_password(dashboard_key)
 
     def _add_panel(self) -> None:
         key = self._current_dashboard_key()

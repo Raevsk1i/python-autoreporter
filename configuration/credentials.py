@@ -95,14 +95,47 @@ def get_grafana_password_for_dashboard(dashboard_key: str) -> str | None:
     )
 
 
-def set_grafana_dashboard_token(dashboard_key: str, token: str) -> None:
-    """Сохраняет API-токен Grafana для указанного дашборда."""
+def _has_grafana_dashboard_credentials(dashboard_key: str) -> bool:
+    return any(
+        keyring.get_password(
+            SERVICE_NAME,
+            _grafana_dashboard_cred_key(dashboard_key, field),
+        )
+        is not None
+        for field in GRAFANA_DASHBOARD_FIELDS
+    )
+
+
+def _sync_grafana_dashboard_registry(dashboard_key: str) -> None:
+    if _has_grafana_dashboard_credentials(dashboard_key):
+        _register_grafana_dashboard(dashboard_key)
+        return
+
+    _unregister_grafana_dashboard(dashboard_key)
+
+
+def _set_grafana_dashboard_field(dashboard_key: str, field: str, value: str) -> None:
     keyring.set_password(
         SERVICE_NAME,
-        _grafana_dashboard_cred_key(dashboard_key, "API_TOKEN"),
-        token,
+        _grafana_dashboard_cred_key(dashboard_key, field),
+        value,
     )
     _register_grafana_dashboard(dashboard_key)
+
+
+def _clear_grafana_dashboard_field(dashboard_key: str, field: str) -> None:
+    _safe_delete_password(_grafana_dashboard_cred_key(dashboard_key, field))
+    _sync_grafana_dashboard_registry(dashboard_key)
+
+
+def set_grafana_dashboard_token(dashboard_key: str, token: str) -> None:
+    """Сохраняет API-токен Grafana для указанного дашборда."""
+    _set_grafana_dashboard_field(dashboard_key, "API_TOKEN", token)
+
+
+def clear_grafana_dashboard_token(dashboard_key: str) -> None:
+    """Удаляет API-токен Grafana для указанного дашборда."""
+    _clear_grafana_dashboard_field(dashboard_key, "API_TOKEN")
 
 
 def set_grafana_dashboard_basicauth(
@@ -111,17 +144,28 @@ def set_grafana_dashboard_basicauth(
     password: str,
 ) -> None:
     """Сохраняет учётные данные Grafana (логин и пароль) для указанного дашборда."""
-    keyring.set_password(
-        SERVICE_NAME,
-        _grafana_dashboard_cred_key(dashboard_key, "USERNAME"),
-        username,
-    )
-    keyring.set_password(
-        SERVICE_NAME,
-        _grafana_dashboard_cred_key(dashboard_key, "PASSWORD"),
-        password,
-    )
-    _register_grafana_dashboard(dashboard_key)
+    _set_grafana_dashboard_field(dashboard_key, "USERNAME", username)
+    _set_grafana_dashboard_field(dashboard_key, "PASSWORD", password)
+
+
+def set_grafana_dashboard_username(dashboard_key: str, username: str) -> None:
+    """Сохраняет имя пользователя Grafana для указанного дашборда."""
+    _set_grafana_dashboard_field(dashboard_key, "USERNAME", username)
+
+
+def clear_grafana_dashboard_username(dashboard_key: str) -> None:
+    """Удаляет имя пользователя Grafana для указанного дашборда."""
+    _clear_grafana_dashboard_field(dashboard_key, "USERNAME")
+
+
+def set_grafana_dashboard_password(dashboard_key: str, password: str) -> None:
+    """Сохраняет пароль Grafana для указанного дашборда."""
+    _set_grafana_dashboard_field(dashboard_key, "PASSWORD", password)
+
+
+def clear_grafana_dashboard_password(dashboard_key: str) -> None:
+    """Удаляет пароль Grafana для указанного дашборда."""
+    _clear_grafana_dashboard_field(dashboard_key, "PASSWORD")
 
 
 def clear_grafana_dashboard_credentials(dashboard_key: str) -> None:

@@ -34,6 +34,8 @@ from ui.widgets import (
 )
 from utils.dashboards_store import load_dashboards_data, save_dashboards_data
 
+_SAVED_GRAFANA_TOKEN_MASK = "********"
+
 
 class DashboardsWindow(QDialog):
     """Добавление, удаление и редактирование дашбордов и панелей."""
@@ -128,6 +130,8 @@ class DashboardsWindow(QDialog):
         self._grafana_password_field.setEchoMode(QLineEdit.EchoMode.Password)
         self._grafana_token_field = QLineEdit()
         self._grafana_token_field.setEchoMode(QLineEdit.EchoMode.Password)
+        self._grafana_token_field.textChanged.connect(self._on_grafana_token_edited)
+        self._grafana_token_is_saved_mask = False
 
         details_form.addRow(make_form_label("Имя пользователя"), self._grafana_username_field)
         details_form.addRow(make_form_label("Пароль"), self._grafana_password_field)
@@ -223,9 +227,7 @@ class DashboardsWindow(QDialog):
         self._grafana_password_field.setText(
             credentials.get_grafana_password_for_dashboard(key) or ""
         )
-        self._grafana_token_field.setText(
-            credentials.get_grafana_token_for_dashboard(key) or ""
-        )
+        self._set_grafana_token_field(key)
 
         self._panels_list.clear()
         for panel in dashboard.get("panels", []):
@@ -240,8 +242,35 @@ class DashboardsWindow(QDialog):
         self._dashboard_slug_field.clear()
         self._grafana_username_field.clear()
         self._grafana_password_field.clear()
-        self._grafana_token_field.clear()
+        self._clear_grafana_token_field()
         self._panels_list.clear()
+
+    def _set_grafana_token_field(self, dashboard_key: str) -> None:
+        self._grafana_token_field.blockSignals(True)
+        if credentials.has_grafana_token_for_dashboard(dashboard_key):
+            self._grafana_token_field.setEchoMode(QLineEdit.EchoMode.Normal)
+            self._grafana_token_field.setText(_SAVED_GRAFANA_TOKEN_MASK)
+            self._grafana_token_is_saved_mask = True
+        else:
+            self._grafana_token_field.setEchoMode(QLineEdit.EchoMode.Password)
+            self._grafana_token_field.clear()
+            self._grafana_token_is_saved_mask = False
+        self._grafana_token_field.blockSignals(False)
+
+    def _clear_grafana_token_field(self) -> None:
+        self._grafana_token_field.blockSignals(True)
+        self._grafana_token_field.setEchoMode(QLineEdit.EchoMode.Password)
+        self._grafana_token_field.clear()
+        self._grafana_token_is_saved_mask = False
+        self._grafana_token_field.blockSignals(False)
+
+    def _on_grafana_token_edited(self, text: str) -> None:
+        if not self._grafana_token_is_saved_mask:
+            return
+
+        if text != _SAVED_GRAFANA_TOKEN_MASK:
+            self._grafana_token_is_saved_mask = False
+            self._grafana_token_field.setEchoMode(QLineEdit.EchoMode.Password)
 
     def _add_dashboard(self) -> None:
         key, accepted = QInputDialog.getText(self, "Новый дашборд", "Ключ дашборда:")
@@ -330,7 +359,7 @@ class DashboardsWindow(QDialog):
             )
 
         grafana_token = self._grafana_token_field.text().strip()
-        if grafana_token:
+        if grafana_token and not self._grafana_token_is_saved_mask:
             credentials.set_grafana_dashboard_token(dashboard_key, grafana_token)
 
     def _add_panel(self) -> None:

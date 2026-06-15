@@ -79,6 +79,11 @@ def get_grafana_token_for_dashboard(dashboard_key: str) -> str | None:
     )
 
 
+def has_grafana_token_for_dashboard(dashboard_key: str) -> bool:
+    """Проверяет, сохранён ли API-токен Grafana для указанного дашборда."""
+    return get_grafana_token_for_dashboard(dashboard_key) is not None
+
+
 def get_grafana_username_for_dashboard(dashboard_key: str) -> str | None:
     """Возвращает имя пользователя Grafana для указанного дашборда."""
     return keyring.get_password(

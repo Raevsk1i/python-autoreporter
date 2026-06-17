@@ -25,6 +25,7 @@ from configuration.app_config import AppConfig, load_config
 from configuration.app_info import APP_NAME, CREDIT_SHORT
 from services.report_service import ReportService
 from ui.about_dialog import AboutDialog
+from ui.comparative_report_window import ComparativeReportWindow, MainReportParams
 from ui.dashboards_window import DashboardsWindow
 from ui.settings_window import SettingsWindow
 from ui.theme_manager import Theme, ThemeManager
@@ -37,7 +38,7 @@ from ui.widgets import (
     make_section_card,
     make_section_title,
 )
-from ui.worker import ReportWorker, WorkerSignals
+from ui.worker import ComparativeReportWorker, ReportWorker, WorkerSignals
 
 
 TIME_FORMAT = "yyyy-MM-dd HH:mm:ss"
@@ -52,6 +53,7 @@ class MainWindow(QMainWindow):
         self._thread_pool = QThreadPool.globalInstance()
         self._settings_window: SettingsWindow | None = None
         self._dashboards_window: DashboardsWindow | None = None
+        self._comparative_window: ComparativeReportWindow | None = None
 
         self.setWindowTitle(APP_NAME)
         self.setMinimumSize(760, 680)
@@ -172,6 +174,10 @@ class MainWindow(QMainWindow):
         self._run_button.setObjectName("primaryButton")
         self._run_button.clicked.connect(self._run_report)
 
+        self._comparative_button = QPushButton("Сравнительный отчёт")
+        self._comparative_button.setObjectName("primaryButton")
+        self._comparative_button.clicked.connect(self._open_comparative_report)
+
         settings_button = QPushButton("Настройки")
         settings_button.clicked.connect(self._open_settings)
 
@@ -182,7 +188,13 @@ class MainWindow(QMainWindow):
         reload_button.clicked.connect(self._refresh_dashboards)
 
         actions_layout.addLayout(
-            make_button_row(reload_button, dashboards_button, settings_button, self._run_button)
+            make_button_row(
+                reload_button,
+                dashboards_button,
+                settings_button,
+                self._comparative_button,
+                self._run_button,
+            )
         )
         scroll_layout.addWidget(actions_card)
 
@@ -225,6 +237,84 @@ class MainWindow(QMainWindow):
         self._page_id_label.setEnabled(not create_mode)
         self._page_id_field.setEnabled(not create_mode)
         self._run_button.setText("Создать отчёт" if create_mode else "Обновить отчёт")
+        self._comparative_button.setText(
+            "Сравнительный отчёт" if create_mode else "Обновить сравнительный отчёт"
+        )
+
+    def _get_main_report_params(self) -> MainReportParams | None:
+        if self._report_service is None:
+            QMessageBox.warning(self, "Конфигурация", "Сначала настройте config.ini.")
+            return None
+
+        title = self._title_field.text().strip()
+        if not title:
+            QMessageBox.warning(self, "Проверка", "Укажите заголовок страницы в главном окне.")
+            return None
+
+        if self._create_mode_radio.isChecked():
+            target_id = self._parent_id_field.text().strip()
+            if not target_id:
+                QMessageBox.warning(self, "Проверка", "Укажите Parent ID в главном окне.")
+                return None
+            action = "create"
+        else:
+            target_id = self._page_id_field.text().strip()
+            if not target_id:
+                QMessageBox.warning(self, "Проверка", "Укажите Page ID в главном окне.")
+                return None
+            action = "update"
+
+        return MainReportParams(action=action, title=title, target_id=target_id)
+
+    def _open_comparative_report(self) -> None:
+        if self._report_service is None:
+            QMessageBox.warning(self, "Конфигурация", "Сначала настройте config.ini.")
+            return
+
+        dashboards = sorted(self._report_service.get_dashboards().keys())
+
+        if self._comparative_window is None:
+            self._comparative_window = ComparativeReportWindow(
+                report_service=self._report_service,
+                dashboards=dashboards,
+                get_main_params=self._get_main_report_params,
+                parent=self,
+            )
+            self._comparative_window.report_requested.connect(self._run_comparative_report)
+        else:
+            self._comparative_window.update_dashboards(dashboards)
+
+        self._comparative_window.update_create_button_text(
+            self._create_mode_radio.isChecked()
+        )
+
+        self._comparative_window.show()
+        self._comparative_window.raise_()
+        self._comparative_window.activateWindow()
+
+    def _run_comparative_report(self, entries, main_params: MainReportParams) -> None:
+        if self._report_service is None:
+            return
+
+        self._set_busy(True)
+        self._append_log(
+            f"Запуск {'создания' if main_params.action == 'create' else 'обновления'} "
+            f"сравнительного отчёта ({len(entries)} секций)..."
+        )
+
+        signals = WorkerSignals(self)
+        worker = ComparativeReportWorker(
+            action=main_params.action,
+            report_service=self._report_service,
+            entries=entries,
+            title=main_params.title,
+            target_id=main_params.target_id,
+            signals=signals,
+        )
+        signals.success.connect(self._on_report_success)
+        signals.error.connect(self._on_report_error)
+        signals.finished.connect(self._on_report_finished)
+        self._thread_pool.start(worker)
 
     def _open_settings(self) -> None:
         if self._settings_window is None:
@@ -261,6 +351,11 @@ class MainWindow(QMainWindow):
         if self._dashboards_window is not None:
             self._dashboards_window.update_config(self._config)
 
+        if self._comparative_window is not None:
+            self._comparative_window.update_dashboards(
+                sorted(self._report_service.get_dashboards().keys())
+            )
+
         self._append_log("Конфигурация обновлена.")
 
     def _refresh_dashboards(self) -> None:
@@ -277,6 +372,9 @@ class MainWindow(QMainWindow):
 
         if current in dashboards:
             self._dashboard_combo.setCurrentText(current)
+
+        if self._comparative_window is not None:
+            self._comparative_window.update_dashboards(dashboards)
 
         self.statusBar().showMessage(f"Загружено дашбордов: {len(dashboards)}")
 
@@ -368,6 +466,7 @@ class MainWindow(QMainWindow):
 
     def _set_busy(self, busy: bool) -> None:
         self._run_button.setEnabled(not busy)
+        self._comparative_button.setEnabled(not busy)
         self._progress_bar.setVisible(busy)
 
         if busy:

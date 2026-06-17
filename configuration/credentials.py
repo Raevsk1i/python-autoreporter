@@ -1,5 +1,7 @@
 """Хранение и получение учётных данных через системное хранилище keyring."""
 
+from collections.abc import Mapping
+
 import keyring
 
 SERVICE_NAME = "python-autoreporter"
@@ -114,18 +116,35 @@ def _sync_grafana_dashboard_registry(dashboard_key: str) -> None:
     _unregister_grafana_dashboard(dashboard_key)
 
 
+def _set_grafana_dashboard_fields(
+    dashboard_key: str,
+    fields: Mapping[str, str | None],
+) -> None:
+    has_saved_value = False
+
+    for field, value in fields.items():
+        key = _grafana_dashboard_cred_key(dashboard_key, field)
+
+        if value:
+            keyring.set_password(SERVICE_NAME, key, value)
+            has_saved_value = True
+            continue
+
+        _safe_delete_password(key)
+
+    if has_saved_value:
+        _register_grafana_dashboard(dashboard_key)
+        return
+
+    _sync_grafana_dashboard_registry(dashboard_key)
+
+
 def _set_grafana_dashboard_field(dashboard_key: str, field: str, value: str) -> None:
-    keyring.set_password(
-        SERVICE_NAME,
-        _grafana_dashboard_cred_key(dashboard_key, field),
-        value,
-    )
-    _register_grafana_dashboard(dashboard_key)
+    _set_grafana_dashboard_fields(dashboard_key, {field: value})
 
 
 def _clear_grafana_dashboard_field(dashboard_key: str, field: str) -> None:
-    _safe_delete_password(_grafana_dashboard_cred_key(dashboard_key, field))
-    _sync_grafana_dashboard_registry(dashboard_key)
+    _set_grafana_dashboard_fields(dashboard_key, {field: None})
 
 
 def set_grafana_dashboard_token(dashboard_key: str, token: str) -> None:
@@ -136,6 +155,24 @@ def set_grafana_dashboard_token(dashboard_key: str, token: str) -> None:
 def clear_grafana_dashboard_token(dashboard_key: str) -> None:
     """Удаляет API-токен Grafana для указанного дашборда."""
     _clear_grafana_dashboard_field(dashboard_key, "API_TOKEN")
+
+
+def set_grafana_dashboard_credentials(
+    dashboard_key: str,
+    *,
+    token: str | None,
+    username: str | None,
+    password: str | None,
+) -> None:
+    """Сохраняет или удаляет учётные данные Grafana для указанного дашборда."""
+    _set_grafana_dashboard_fields(
+        dashboard_key,
+        {
+            "API_TOKEN": token,
+            "USERNAME": username,
+            "PASSWORD": password,
+        },
+    )
 
 
 def set_grafana_dashboard_basicauth(

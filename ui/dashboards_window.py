@@ -321,23 +321,12 @@ class DashboardsWindow(QDialog):
         self._refresh_dashboard_list(select_key=new_key)
 
     def _save_dashboard_credentials(self, dashboard_key: str) -> None:
-        grafana_token = self._grafana_token_field.text().strip()
-        if grafana_token:
-            credentials.set_grafana_dashboard_token(dashboard_key, grafana_token)
-        else:
-            credentials.clear_grafana_dashboard_token(dashboard_key)
-
-        grafana_username = self._grafana_username_field.text().strip()
-        if grafana_username:
-            credentials.set_grafana_dashboard_username(dashboard_key, grafana_username)
-        else:
-            credentials.clear_grafana_dashboard_username(dashboard_key)
-
-        grafana_password = self._grafana_password_field.text().strip()
-        if grafana_password:
-            credentials.set_grafana_dashboard_password(dashboard_key, grafana_password)
-        else:
-            credentials.clear_grafana_dashboard_password(dashboard_key)
+        credentials.set_grafana_dashboard_credentials(
+            dashboard_key,
+            token=self._grafana_token_field.text().strip(),
+            username=self._grafana_username_field.text().strip(),
+            password=self._grafana_password_field.text().strip(),
+        )
 
     def _add_panel(self) -> None:
         key = self._current_dashboard_key()

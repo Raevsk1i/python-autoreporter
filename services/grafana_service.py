@@ -150,7 +150,7 @@ class GrafanaService:
         """
         token = get_grafana_token_for_dashboard(dashboard.name)
 
-        if token is not None:
+        if token:
             headers = {"Authorization": f"Bearer {token}"}
             return requests.get(
                 url=url,
@@ -159,13 +159,14 @@ class GrafanaService:
                 headers=headers,
             )
 
+        username = get_grafana_username_for_dashboard(dashboard.name)
+        password = get_grafana_password_for_dashboard(dashboard.name)
+        auth = HTTPBasicAuth(username, password) if username and password else None
+
         return requests.get(
             url=url,
             timeout=self._timeout,
-            auth=HTTPBasicAuth(
-                get_grafana_username_for_dashboard(dashboard.name),
-                get_grafana_password_for_dashboard(dashboard.name),
-            ),
+            auth=auth,
             stream=True,
         )
 

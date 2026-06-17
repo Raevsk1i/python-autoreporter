@@ -178,15 +178,22 @@ class GrafanaService:
             for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK_SIZE):
                 file.write(chunk)
 
+    @staticmethod
+    def panel_filename(panel: Panel, *, file_prefix: str = "") -> str:
+        """Возвращает имя PNG-файла панели с опциональным префиксом."""
+        return f"{file_prefix}panel_{panel.panel_id}_{panel.panel_name}.png"
+
     def _download_single_panel(
         self,
         dashboard: Dashboard,
         panel: Panel,
         from_time_ms: int,
         to_time_ms: int,
+        *,
+        file_prefix: str = "",
     ) -> None:
         """Скачивает одну панель дашборда и сохраняет её на диск."""
-        filename = f"panel_{panel.panel_id}_{panel.panel_name}.png"
+        filename = self.panel_filename(panel, file_prefix=file_prefix)
         self._log.info("Скачивание панели под ID %s...", panel.panel_id)
 
         url = self._build_render_url(
@@ -205,6 +212,8 @@ class GrafanaService:
         dashboard: Dashboard,
         from_time: str,
         to_time: str,
+        *,
+        file_prefix: str = "",
     ) -> None:
         """
         Скачивает все панели дашборда в виде PNG-изображений.
@@ -227,6 +236,7 @@ class GrafanaService:
                     panel=panel,
                     from_time_ms=from_time_ms,
                     to_time_ms=to_time_ms,
+                    file_prefix=file_prefix,
                 )
             return
 
@@ -238,6 +248,7 @@ class GrafanaService:
                     panel,
                     from_time_ms,
                     to_time_ms,
+                    file_prefix=file_prefix,
                 )
                 for panel in dashboard.panels
             ]

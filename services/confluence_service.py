@@ -3,14 +3,25 @@
 import logging
 from pathlib import Path
 
+from dataclasses import dataclass
+
 from atlassian import Confluence
 
 from configuration.app_config import ConfluenceConfig
 from configuration.credentials import get_confluence_token, get_confluence_username
-from services.grafana_service import Panel
+from services.grafana_service import GrafanaService, Panel
 
 REPORT_TEMPLATE_PATH = Path("data/report_template.html")
 GRAPHICS_PLACEHOLDER = "{GRAPHICS_GRAFANA_REPLACE_IT}"
+
+
+@dataclass(frozen=True)
+class ReportSection:
+    """Секция сравнительного отчёта с заголовком и списком панелей."""
+
+    title: str
+    panels: list[Panel]
+    file_prefix: str = ""
 
 
 class ConfluenceService:
@@ -54,6 +65,8 @@ class ConfluenceService:
         page_id: str,
         panel: Panel,
         file_path: Path,
+        *,
+        file_prefix: str = "",
     ) -> dict:
         """
         Загружает PNG-файл панели как вложение на страницу Confluence.
@@ -72,7 +85,7 @@ class ConfluenceService:
         if not file_path.is_file():
             raise FileNotFoundError(f"Файл не найден: {file_path}")
 
-        attachment_name = f"panel_{panel.panel_id}_{panel.panel_name}.png"
+        attachment_name = GrafanaService.panel_filename(panel, file_prefix=file_prefix)
 
         return self._client.attach_file(
             name=attachment_name,
@@ -80,24 +93,48 @@ class ConfluenceService:
             page_id=page_id,
         )
 
-    def _build_panel_html(self, panel: Panel) -> str:
+    def _build_panel_html(self, panel: Panel, *, file_prefix: str = "") -> str:
         """Формирует HTML-блок для одной панели с изображением-вложением."""
-        attachment_name = f"panel_{panel.panel_id}_{panel.panel_name}.png"
+        attachment_name = GrafanaService.panel_filename(panel, file_prefix=file_prefix)
 
         return f"<h2>{panel.panel_name}</h2><p><ac:image ac:width=\"1000\"><ri:attachment ri:filename=\"{attachment_name}\" /></ac:image></p>"
 
-    def _build_graphics_macro(self, panels: list[Panel]) -> str:
+    def _build_graphics_macro(
+        self,
+        panels: list[Panel],
+        *,
+        file_prefix: str = "",
+        macro_title: str = "Графики",
+    ) -> str:
         """Собирает содержимое макроса «expand» с графиками всех панелей."""
         macro_start = (
             '<ac:structured-macro ac:name="expand" ac:schema-version="1" '
             f'ac:macro-id="{self._macro_id}">'
-            '<ac:parameter ac:name="title">Графики</ac:parameter>'
+            f'<ac:parameter ac:name="title">{macro_title}</ac:parameter>'
             "<ac:rich-text-body>"
         )
         macro_end = "</ac:rich-text-body></ac:structured-macro>"
 
-        panels_html = "".join(self._build_panel_html(panel) for panel in panels)
+        panels_html = "".join(
+            self._build_panel_html(panel, file_prefix=file_prefix) for panel in panels
+        )
         return macro_start + panels_html + macro_end
+
+    def _build_comparative_graphics(self, sections: list[ReportSection]) -> str:
+        """Собирает HTML с разделёнными секциями графиков для сравнительного отчёта."""
+        parts: list[str] = []
+
+        for section in sections:
+            parts.append(f"<h1>{section.title}</h1>")
+            parts.append(
+                self._build_graphics_macro(
+                    section.panels,
+                    file_prefix=section.file_prefix,
+                    macro_title="Графики",
+                )
+            )
+
+        return "".join(parts)
 
     def build_html_page(self, panels: list[Panel]) -> str:
         """
@@ -110,6 +147,23 @@ class ConfluenceService:
             Готовый HTML для публикации в Confluence.
         """
         graphics_html = self._build_graphics_macro(panels)
+
+        with open(REPORT_TEMPLATE_PATH, encoding="utf-8") as file:
+            template = file.read()
+
+        return template.replace(GRAPHICS_PLACEHOLDER, graphics_html)
+
+    def build_comparative_html_page(self, sections: list[ReportSection]) -> str:
+        """
+        Собирает HTML-документ сравнительного отчёта с несколькими секциями графиков.
+
+        Args:
+            sections: Список секций с заголовками и панелями.
+
+        Returns:
+            Готовый HTML для публикации в Confluence.
+        """
+        graphics_html = self._build_comparative_graphics(sections)
 
         with open(REPORT_TEMPLATE_PATH, encoding="utf-8") as file:
             template = file.read()
